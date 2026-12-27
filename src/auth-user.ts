@@ -8,8 +8,9 @@ import { z } from 'zod';
 const metadataSchema = z.record(z.string(), z.unknown());
 
 /**
- * Free-form JSON object kept on an account, at most 4 KiB in compact JSON. In an update, a key
- * set to `null` is removed and the keys left out stay as they are.
+ * Free-form JSON object kept on an account. In compact JSON, `user_metadata` takes at most 1 KiB
+ * and `app_metadata` 512 bytes. In an update, a key set to `null` is removed and the keys left out
+ * stay as they are.
  */
 export type Metadata = z.output<typeof metadataSchema>;
 
