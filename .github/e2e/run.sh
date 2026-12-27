@@ -16,7 +16,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(cd "$sources/baseveo-cli" && go build -mod=vendor -o "$project/cli" ./cmd/baseveo)
+(cd "$sources/baseveo-cli" && go build -o "$project/cli" ./cmd/baseveo)
 cli() {
   "$project/cli" --workdir "$project" "$@"
 }
