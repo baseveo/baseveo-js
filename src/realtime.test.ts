@@ -241,6 +241,37 @@ describe('subscribe', () => {
     ]);
   });
 
+  it('sends the same filters again after a reconnection', async () => {
+    const server = fakeServer();
+    const realtime = new RealtimeClient(
+      url,
+      'key',
+      fakeAuth(success(undefined)),
+      server.openSocket,
+    );
+    realtime.subscribe(
+      {
+        table: 'orders',
+        filter: ['amount=gte.100', { column: 'status', operator: 'in', value: ['new', 'a,b'] }],
+      },
+      { onChange: vi.fn() },
+    );
+    await opened(server);
+
+    server.current().close();
+    await vi.advanceTimersByTimeAsync(1_000);
+    server.sent = [];
+    await opened(server);
+
+    expect(server.sent).toContainEqual({
+      type: 'subscribe',
+      id: '1',
+      table: 'orders',
+      event: '*',
+      filter: ['amount=gte.100', 'status=in.(new,"a,b")'],
+    });
+  });
+
   it('sends an empty token when nobody is signed in', async () => {
     const server = fakeServer();
     const realtime = new RealtimeClient(

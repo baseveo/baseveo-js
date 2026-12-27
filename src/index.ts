@@ -101,6 +101,7 @@ export {
   type SubscriptionCallbacks,
   type SubscriptionStatus,
 } from './realtime.js';
+export { type RealtimeFilter, type SubscriptionFilter } from './realtime-filter.js';
 export { type RealtimeToken } from './realtime-token.js';
 export {
   RealtimeChannel,

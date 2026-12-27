@@ -21,6 +21,7 @@ import {
   type ChannelLink,
   type ChannelOptions,
 } from './realtime-channel.js';
+import { writeFilter, type SubscriptionFilter } from './realtime-filter.js';
 
 /** Kinds of change a subscription can ask for; `*` is all of them. */
 export type RealtimeEvent = 'INSERT' | 'UPDATE' | 'DELETE' | '*';
@@ -30,8 +31,12 @@ export interface SubscribeOptions {
   table: string;
   /** `*` by default. */
   event?: RealtimeEvent;
-  /** Keeps the rows whose column equals a value, written `column=eq.value`. */
-  filter?: string;
+  /**
+   * Keeps the changes of some rows: one filter, or up to 10 that must all hold. A filter the
+   * server refuses gives the `error` status, with `invalid_filter` as its code.
+   * @example filter: { column: 'status', operator: 'in', value: ['new', 'paid'] }
+   */
+  filter?: SubscriptionFilter;
 }
 
 /**
@@ -488,7 +493,7 @@ export class RealtimeClient {
       id,
       table: options.table,
       event: options.event ?? '*',
-      ...(options.filter === undefined ? {} : { filter: options.filter }),
+      ...(options.filter === undefined ? {} : { filter: writeFilter(options.filter) }),
     });
   }
 

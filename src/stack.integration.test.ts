@@ -184,6 +184,82 @@ if (studio) {
     }
   }, 45000);
 
+  it('filters the changes of two accounts, each on its own rows', async () => {
+    const accounts = await Promise.all([signedUpClient(), signedUpClient()]);
+    const run = randomUUID();
+    const wanted = [`${run}, first`, `${run} "second"`];
+    const received = accounts.map((): unknown[] => []);
+    const refused: string[] = [];
+    try {
+      for (const [index, account] of accounts.entries()) {
+        const subscribed = new Promise((resolve) => {
+          account.realtime.subscribe(
+            {
+              table: 'todos',
+              filter: [
+                { column: 'title', operator: 'in', value: [...wanted, `${run} last`] },
+                { column: 'title', operator: 'neq', value: wanted[1 - index] ?? '' },
+                { column: 'id', operator: 'gt', value: 0 },
+              ],
+            },
+            {
+              onStatus: ({ status }) => {
+                resolve(status);
+              },
+              onChange: ({ record }) => received[index]?.push(record?.title),
+            },
+          );
+        });
+        expect(await subscribed).toBe('subscribed');
+      }
+
+      // The last title follows the others in the WAL: what is missing by then was filtered.
+      for (const title of [`${run} other`, ...wanted, `${run} last`]) {
+        for (const account of accounts) {
+          expect((await account.from('todos').insert({ title })).error).toBeNull();
+        }
+      }
+      await vi.waitFor(
+        () => {
+          expect(received).toEqual(wanted.map((title) => [title, `${run} last`]));
+        },
+        { timeout: 5000 },
+      );
+
+      // A deleted title is not told to who may not read it, and a value must fit its column.
+      for (const options of [
+        { event: 'DELETE', filter: { column: 'title', operator: 'eq', value: 'x' } },
+        { event: '*', filter: { column: 'id', operator: 'lt', value: 'x' } },
+      ] as const) {
+        refused.push(
+          await new Promise((resolve) => {
+            accounts[0].realtime.subscribe(
+              { table: 'todos', ...options },
+              {
+                onChange: () => undefined,
+                onStatus: (status) => {
+                  resolve(
+                    status.status === 'error'
+                      ? `${status.error.code} ${status.error.details.reason ?? ''}`
+                      : status.status,
+                  );
+                },
+              },
+            );
+          }),
+        );
+      }
+      expect(refused).toEqual([
+        'invalid_filter delete_filter_outside_key',
+        'invalid_filter invalid_filter_value',
+      ]);
+    } finally {
+      for (const account of accounts) {
+        account.realtime.disconnect();
+      }
+    }
+  }, 30000);
+
   it('edits in Studio only the row of a key beyond 2^53, not its neighbour', async () => {
     // 2^53 and 2^53 + 1: the same JavaScript number, so a key read as a number would edit
     // the wrong row. The payments table comes from .github/e2e/exact-numbers.sql.

@@ -588,11 +588,14 @@ function quoted(text: string): string {
   return `"${text.replace(/[\\"]/g, (character) => `\\${character}`)}"`;
 }
 
-/** Writes the list of `in`, `(a,b,"c,d")`, quoting the values that hold a comma or a quote. */
-function listLiteral(values: readonly FilterValue[]): string {
+/**
+ * Writes the list of `in`, `(a,b,"c,d")`, quoting the values that hold a comma or a quote, and an
+ * empty text, which alone would read as an empty list.
+ */
+export function listLiteral(values: readonly FilterValue[]): string {
   const items = values.map((value) => {
     const text = String(value);
-    return /[,"]/.test(text) ? quoted(text) : text;
+    return text === '' || /[,"]/.test(text) ? quoted(text) : text;
   });
   return `(${items.join(',')})`;
 }
