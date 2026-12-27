@@ -222,6 +222,23 @@ await baseveo.auth.updateUser({ email }); // the link sent to this address conve
 
 An anonymous user has the `authenticated` role: policies tell them apart through `baseveo.is_anonymous()`. They can neither choose a password before having an address, nor add a second factor (`anonymous_user`).
 
+### CAPTCHA
+
+When the server requires one (`CAPTCHA_PROVIDER`), `getSettings()` gives `captcha: { provider }`, `turnstile` or `hcaptcha`. Show that provider's widget with your site key, then send its token as `captchaToken` with `signUp`, `signInWithPassword`, `signInWithOtp`, `signInAnonymously`, `resetPasswordForEmail` and `resend`. With Turnstile, whose script the page loads from `https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit`:
+
+```ts
+let captchaToken: string | undefined;
+const widget = turnstile.render('#captcha', {
+  sitekey: 'your-site-key',
+  callback: (token: string) => (captchaToken = token),
+});
+
+const { error } = await baseveo.auth.signUp({ email, password, captchaToken });
+turnstile.reset(widget); // a token works once, even if the call failed
+```
+
+`error.details.reason` is `captcha_missing` or `captcha_invalid` when the token is refused. `error.code` is `captcha_unavailable` when the server cannot reach the provider: the request is refused, to be tried again later.
+
 ### Administration
 
 On a server only, with the `service_role` key: other roles receive `forbidden`. These calls go out with the API key, even if a user is signed in on this client.

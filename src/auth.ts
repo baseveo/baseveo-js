@@ -55,6 +55,11 @@ const settingsSchema = z.object({
   mfa_enabled: z.boolean(),
   /** Whether `signInAnonymously` is open. */
   anonymous_sign_in_enabled: z.boolean(),
+  /**
+   * The CAPTCHA to show, whose token goes in `captchaToken`: its provider is `turnstile` or
+   * `hcaptcha`. `null` when none is required, as with servers older than the setting.
+   */
+  captcha: z.object({ provider: z.string() }).nullable().default(null),
 });
 
 /** How the project lets users in, for a sign-in screen to show the right choices. */
@@ -82,8 +87,14 @@ export interface EmailRedirectOptions {
   redirectTo?: string;
 }
 
+/** For the methods that the server may protect with a CAPTCHA, see `captcha` in `getSettings`. */
+export interface CaptchaOptions {
+  /** The token given by the CAPTCHA's widget. It works once: reset the widget after each call. */
+  captchaToken?: string;
+}
+
 /** Email and password of a new account, with its first `user_metadata`. */
-export interface SignUpCredentials extends Credentials, EmailRedirectOptions {
+export interface SignUpCredentials extends Credentials, EmailRedirectOptions, CaptchaOptions {
   data?: Metadata;
 }
 
@@ -125,7 +136,7 @@ export type VerifyOtpParams =
   { type: EmailLinkType; token: string } | { type: EmailLinkType; email: string; code: string };
 
 /** The address to send a sign-in link and code to. */
-export interface SignInWithOtpCredentials extends EmailRedirectOptions {
+export interface SignInWithOtpCredentials extends EmailRedirectOptions, CaptchaOptions {
   email: string;
   /** Creates an account without a password for an unknown address; `true` by default. */
   createUser?: boolean;
@@ -265,6 +276,7 @@ export class AuthClient {
         password: credentials.password,
         data: credentials.data,
         redirect_to: credentials.redirectTo,
+        captcha_token: credentials.captchaToken,
       },
       limits: options,
     });
@@ -317,7 +329,7 @@ export class AuthClient {
    * account.
    */
   async resend(
-    options: { email: string } & EmailRedirectOptions,
+    options: { email: string } & EmailRedirectOptions & CaptchaOptions,
     limits: RequestOptions = {},
   ): Promise<Result<null>> {
     return this.#requestEmail(
@@ -325,6 +337,7 @@ export class AuthClient {
       {
         email: options.email,
         redirect_to: options.redirectTo,
+        captcha_token: options.captchaToken,
       },
       limits,
     );
@@ -337,11 +350,11 @@ export class AuthClient {
    */
   async resetPasswordForEmail(
     email: string,
-    options: EmailRedirectOptions & RequestOptions = {},
+    options: EmailRedirectOptions & CaptchaOptions & RequestOptions = {},
   ): Promise<Result<null>> {
     return this.#requestEmail(
       '/auth/v1/recover',
-      { email, redirect_to: options.redirectTo },
+      { email, redirect_to: options.redirectTo, captcha_token: options.captchaToken },
       options,
     );
   }
@@ -362,6 +375,7 @@ export class AuthClient {
         create_user: credentials.createUser,
         data: credentials.data,
         redirect_to: credentials.redirectTo,
+        captcha_token: credentials.captchaToken,
       },
       options,
     );
@@ -374,14 +388,19 @@ export class AuthClient {
    * `ANONYMOUS_SIGN_IN_ENABLED` on the server.
    */
   async signInAnonymously(
-    options: { data?: Metadata } & RequestOptions = {},
+    options: { data?: Metadata } & CaptchaOptions & RequestOptions = {},
   ): Promise<Result<Session>> {
-    return this.#startSession('/auth/v1/anonymous', undefined, { data: options.data }, options);
+    return this.#startSession(
+      '/auth/v1/anonymous',
+      undefined,
+      { data: options.data, captcha_token: options.captchaToken },
+      options,
+    );
   }
 
   /** Signs in with email and password. */
   async signInWithPassword(
-    credentials: Credentials,
+    credentials: Credentials & CaptchaOptions,
     options: RequestOptions = {},
   ): Promise<Result<Session>> {
     return this.#startSession(
@@ -390,6 +409,7 @@ export class AuthClient {
       {
         email: credentials.email,
         password: credentials.password,
+        captcha_token: credentials.captchaToken,
       },
       options,
     );

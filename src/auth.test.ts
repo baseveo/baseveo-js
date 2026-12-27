@@ -621,8 +621,30 @@ describe('reauthenticating', () => {
   });
 });
 
+describe('sending the token of a CAPTCHA', () => {
+  const email = 'alice@example.com';
+  const password = 'correct horse';
+  const captchaToken = 'from-the-widget';
+
+  it.each<[string, (auth: ReturnType<typeof clientWith>['client']['auth']) => Promise<unknown>]>([
+    ['/auth/v1/signup', (auth) => auth.signUp({ email, password, captchaToken })],
+    ['/auth/v1/token', (auth) => auth.signInWithPassword({ email, password, captchaToken })],
+    ['/auth/v1/otp', (auth) => auth.signInWithOtp({ email, captchaToken })],
+    ['/auth/v1/anonymous', (auth) => auth.signInAnonymously({ captchaToken })],
+    ['/auth/v1/recover', (auth) => auth.resetPasswordForEmail(email, { captchaToken })],
+    ['/auth/v1/resend', (auth) => auth.resend({ email, captchaToken })],
+  ])('sends it to %s', async (path, call) => {
+    const { client, server } = clientWith([{ status: 503, body: {} }]);
+
+    await call(client.auth);
+
+    expect(server.sent[0]?.url.pathname).toBe(path);
+    expect(server.sent[0]?.body).toMatchObject({ captcha_token: captchaToken });
+  });
+});
+
 describe('reading the settings', () => {
-  it('reports sign-up as open when the server is older than the setting', async () => {
+  it('reports open sign-up and no CAPTCHA when the server is older than these settings', async () => {
     const { client } = clientWith([
       {
         status: 200,
@@ -639,6 +661,7 @@ describe('reading the settings', () => {
     const { data } = await client.auth.getSettings();
 
     expect(data?.signup_enabled).toBe(true);
+    expect(data?.captcha).toBeNull();
   });
 
   it('needs no session', async () => {
@@ -649,6 +672,7 @@ describe('reading the settings', () => {
       email_confirmation_required: false,
       mfa_enabled: true,
       anonymous_sign_in_enabled: false,
+      captcha: { provider: 'turnstile' },
     };
     const { client, server } = clientWith([{ status: 200, body: settings }]);
 
