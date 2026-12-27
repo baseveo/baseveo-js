@@ -121,6 +121,8 @@ const unsubscribe = baseveo.auth.onAuthStateChange((event, session) => {
 
 `data` becomes `user_metadata`, which the user writes themselves; `app_metadata` can only be written with the `service_role` key. Both are limited to 4 KiB and travel in the access token, where RLS policies read them through `baseveo.user_metadata()` and `baseveo.app_metadata()`. Only `app_metadata` is suitable for access decisions. A change only reaches the token on refresh: call `refreshSession()` after `updateUser({ data })` so policies see it. `updateUser` updates the session's user and announces `USER_UPDATED`.
 
+In a browser, tabs that share the `storage` and its key share the session: a sign-in, a renewal or a sign-out in one reaches the listeners of the others at once, through a `BroadcastChannel` that has the name of the storage key (`storageKey`). It carries the event alone, never the session, which each tab reads from the storage. `USER_UPDATED` is not sent, and a verified second factor reaches the other tabs as `TOKEN_REFRESHED`. Where there is no `BroadcastChannel`, a tab learns of the change when it next renews its token, 15 minutes later at most. Either way, a renewal that ends after another tab has signed out, or in as someone else, changes nothing.
+
 Changing the `password` or the `email` needs a fresh proof, however recent the sign-in, or `updateUser` fails with `reauthentication_needed`. Send the user's `currentPassword`; or, for a user without a password, call `reauthenticate()`, which emails a six-digit code to their address, and send it as `nonce` from the same session within 5 minutes. A second factor verified in this session less than 5 minutes ago counts too, as does the password reset or invitation link that opened the session. A wrong password or code fails with `reauthentication_not_valid`.
 
 ```ts
@@ -585,7 +587,7 @@ Runs Prettier, ESLint, the type check, the unit tests (Vitest, without network) 
 pnpm test:browser
 ```
 
-Builds the SDK, then checks in headless Chrome, against a local server that never finishes its answers, that cancelling a call closes its connection. `CHROME_PATH` names another browser than the installed Google Chrome.
+Builds the SDK, then checks in headless Chrome, against a local server that never finishes its answers, that cancelling a call closes its connection, and that two tabs share a sign-in and a sign-out. `CHROME_PATH` names another browser than the installed Google Chrome.
 
 Integration tests against the `baseveo-infra` stack running locally. They require the `todos` table from `baseveo-rest/README.md` (`SELECT`, `INSERT`, `UPDATE`, `DELETE` privileges for `authenticated`), create test accounts on each run, a bucket they delete at the end, and join channels with random names. The second factor and anonymous sign-in tests are skipped if the stack does not have `MFA_ENCRYPTION_KEY` and `ANONYMOUS_SIGN_IN_ENABLED=true`:
 

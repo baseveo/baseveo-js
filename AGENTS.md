@@ -6,7 +6,7 @@ Baseveo's TypeScript client SDK. It only talks to the gateway (`baseveo-gateway`
 
 - `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm format`
 - `pnpm check`: everything, to run before handing in a change
-- `pnpm test:browser`: cancellation in Chrome, against a local server; `CHROME_PATH` for another Chromium
+- `pnpm test:browser`: cancellation, and two tabs that share a session, in Chrome, against a local server; `CHROME_PATH` for another Chromium
 - `pnpm test:ssr`: `@baseveo/ssr` against a running stack; variables at the top of `packages/ssr/src/stack.integration.test.ts`
 - `pnpm test:integration`: against a running stack (`baseveo-infra`), variables in `README.md`
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `pnpm check`, `pnpm test:browser`
@@ -20,6 +20,7 @@ Baseveo's TypeScript client SDK. It only talks to the gateway (`baseveo-gateway`
 
 - `src/http.ts`: transport (`apikey` and `Authorization` headers, JSON or file body, JSON or Blob response), `BaseveoError` and its `details`, `Result` type, `RequestOptions` (signal and timeout) and what applies them: `Transport.bounded`, `unlessInterrupted`
 - `src/auth.ts`: session, token refresh, storage
+- `src/auth-tabs.ts`: tells the other tabs that the stored session changed
 - `src/rest.ts`: `QueryBuilder`, which writes `baseveo-rest`'s query syntax
 - `src/storage.ts`: buckets and files; paths are escaped segment by segment and `.` or `..` refused, which the URL parser would resolve
 - `src/realtime.ts`: `RealtimeClient`, one WebSocket shared by subscriptions, token sent in an `auth` message, reconnection with backoff
@@ -37,6 +38,7 @@ Baseveo's TypeScript client SDK. It only talks to the gateway (`baseveo-gateway`
 - A request (table or file) whose token could not be refreshed fails: it never goes out anonymously instead.
 - Realtime follows the same rule: if the token cannot be refreshed, the connection is closed and subscriptions fail.
 - Only one refresh in flight at a time, across the tabs that share a storage key too (Web Locks), and the stored session is read again before refreshing: the server revokes the session if a refresh token is used twice.
+- The storage is the only source of the session across tabs. A message between tabs only says to read it, and what was read from it is neither written nor told again. What replaces a session the server answered about (renewal, user update) goes through `#replaceIfCurrent`, which reads the storage first.
 - A refresh takes no signal and no timeout: a call only bounds its own wait for it. Its answer is dropped if the session changed meanwhile.
 - Every method that calls the server takes `RequestOptions` and passes them on; a method made of several requests runs them in one `Transport.bounded`. The SDK never sends a request twice by itself.
 

@@ -13,6 +13,7 @@ import {
   type Result,
   type RequestOptions,
 } from './http.js';
+import { runsInBrowser } from './runtime.js';
 import {
   channelError,
   channelMessageSchemas,
@@ -528,14 +529,6 @@ function parseRecord<Row>(
     };
   }
   return { data: parsed.data, error: null };
-}
-
-/**
- * Whether the code runs in a browser page or worker. Server runtimes (Node.js, Deno, Bun) have
- * neither global.
- */
-function runsInBrowser(): boolean {
-  return 'document' in globalThis || 'WorkerGlobalScope' in globalThis;
 }
 
 /** Opens a socket with the runtime's `WebSocket`, which sets no headers. */
