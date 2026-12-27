@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { AuthAdminClient } from './auth-admin.js';
 import { AuthMFAClient } from './auth-mfa.js';
+import { TabChannel, type AnnouncedEvent } from './auth-tabs.js';
 import { createCodeChallenge } from './auth-pkce.js';
 import { userSchema, type Metadata, type User } from './auth-user.js';
 import {
@@ -186,6 +187,13 @@ export class AuthClient {
   readonly #listeners = new Set<AuthListener>();
   #session: Session | null = null;
   #loading: Promise<void> | undefined;
+  /** Whether the stored session has been read. */
+  #loaded = false;
+  /** Ends when the work started on the storage has. */
+  #storageWork: Promise<unknown> = Promise.resolve();
+  /** Changes of session that are not in the storage yet. */
+  #unstored = 0;
+  readonly #tabs: TabChannel | undefined;
   // The PKCE verifier of an OAuth sign-in when there is no storage to keep it across the
   // redirect: then only a sign-in finished without leaving the page, such as in a popup, works.
   #codeVerifier: string | undefined;
@@ -208,6 +216,12 @@ export class AuthClient {
     this.#url = url;
     this.#storage = storage;
     this.#storageKey = storageKey;
+    if (storage !== undefined) {
+      this.#tabs = new TabChannel(storageKey, (event) => {
+        // A storage that fails is read again at the next renewal.
+        this.#hear(event).catch(() => undefined);
+      });
+    }
     this.admin = new AuthAdminClient(transport);
     this.mfa = new AuthMFAClient(transport, {
       getSession: (options) => this.getSession(options),
@@ -224,7 +238,8 @@ export class AuthClient {
           return;
         }
         const factors = current.user.factors.filter((factor) => factor.id !== factorId);
-        await this.#replaceSession(
+        await this.#replaceIfCurrent(
+          current,
           { ...current, user: { ...current.user, factors } },
           'USER_UPDATED',
         );
@@ -576,8 +591,9 @@ export class AuthClient {
     }
     const user = parseWith(userSchema, response.data.body);
     // The session may have changed while the request ran: only the same one takes the new user.
-    if (user.error === null && this.#session?.access_token === response.data.accessToken) {
-      await this.#replaceSession({ ...this.#session, user: user.data }, 'USER_UPDATED');
+    const current = this.#session;
+    if (user.error === null && current?.access_token === response.data.accessToken) {
+      await this.#replaceIfCurrent(current, { ...current, user: user.data }, 'USER_UPDATED');
     }
     return user;
   }
@@ -695,26 +711,23 @@ export class AuthClient {
     await this.#load();
     let current = this.#session;
     if (current === null) {
-      return failure(new BaseveoError(401, 'not_signed_in', 'nobody is signed in'));
+      return failure(notSignedIn());
     }
     if (this.#storage !== undefined) {
       // Another tab may have renewed or ended the session since this one read it: its refresh
       // token would then be spent, and sending it again would make the server revoke the session.
-      const stored = await this.#readStoredSession(this.#storage);
-      if (stored === null) {
-        await this.#replaceSession(null, 'SIGNED_OUT');
-        return failure(new BaseveoError(401, 'not_signed_in', 'nobody is signed in'));
+      await this.#followStorage();
+      const followed = this.#session;
+      if (followed === null) {
+        return failure(notSignedIn());
       }
-      if (stored.refresh_token !== current.refresh_token) {
-        await this.#replaceSession(
-          stored,
-          stored.user.id === current.user.id ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
-        );
-        if (stored.expires_at * 1000 - Date.now() > refreshMarginMilliseconds) {
-          return success(stored);
-        }
-        current = stored;
+      if (
+        followed.refresh_token !== current.refresh_token &&
+        followed.expires_at * 1000 - Date.now() > refreshMarginMilliseconds
+      ) {
+        return success(followed);
       }
+      current = followed;
     }
     const response = await this.#transport.send({
       method: 'POST',
@@ -727,22 +740,22 @@ export class AuthClient {
     });
     if (this.#session?.refresh_token !== current.refresh_token) {
       // Signed out, or signed in again, while the renewal ran: its answer comes too late.
-      return this.#session === null
-        ? failure(new BaseveoError(401, 'not_signed_in', 'nobody is signed in'))
-        : success(this.#session);
+      return this.#session === null ? failure(notSignedIn()) : success(this.#session);
     }
-    if (response.error !== null) {
-      // Only a refusal ends the session: after a network error the refresh token is still good.
-      if (response.error.code === 'invalid_grant') {
-        await this.#replaceSession(null, 'SIGNED_OUT');
+    let renewed: Session | null = null;
+    if (response.error === null) {
+      const session = parseWith(sessionSchema, response.data);
+      if (session.error !== null) {
+        return session;
       }
+      renewed = session.data;
+    } else if (response.error.code !== 'invalid_grant') {
+      // Only a refusal ends the session: after a network error the refresh token is still good.
       return failure(response.error);
     }
-    const session = parseWith(sessionSchema, response.data);
-    if (session.error === null) {
-      await this.#replaceSession(session.data, 'TOKEN_REFRESHED');
-    }
-    return session;
+    const event = renewed === null ? 'SIGNED_OUT' : 'TOKEN_REFRESHED';
+    const kept = await this.#replaceIfCurrent(current, renewed, event);
+    return kept === null ? failure(response.error ?? notSignedIn()) : success(kept);
   }
 
   /**
@@ -751,9 +764,7 @@ export class AuthClient {
    * a runtime without Web Locks, such as React Native, has no other tabs.
    */
   async #acrossTabs<T>(refresh: () => Promise<T>): Promise<T> {
-    // The DOM types claim navigator and its locks always exist, which is not true outside browsers.
-    const runtime: { navigator?: { locks?: LockManager } } = globalThis;
-    const locks = runtime.navigator?.locks;
+    const locks = webLocks();
     if (this.#storage === undefined || locks === undefined) {
       return refresh();
     }
@@ -770,6 +781,7 @@ export class AuthClient {
     if (this.#storage !== undefined) {
       this.#session = await this.#readStoredSession(this.#storage);
     }
+    this.#loaded = true;
   }
 
   /** The stored session, or `null` when there is none or it is unusable. */
@@ -794,17 +806,132 @@ export class AuthClient {
     return null;
   }
 
+  /** Takes a session, or none, whatever there was before, and tells it. */
   async #replaceSession(session: Session | null, event: AuthEvent): Promise<void> {
     this.#session = session;
-    if (this.#storage !== undefined) {
-      if (session === null) {
-        await this.#storage.removeItem(this.#storageKey);
-      } else {
-        await this.#storage.setItem(this.#storageKey, JSON.stringify(session));
-      }
+    this.#unstored += 1;
+    try {
+      await this.#withStorage((storage) => this.#store(storage, session));
+    } finally {
+      this.#unstored -= 1;
     }
+    this.#notify(event, session);
+    this.#tabs?.announce(event);
+  }
+
+  /**
+   * Replaces `current` with what the server made of it, unless this tab or another has signed out
+   * or in since: an answer that comes late must not bring the former account back, nor end the
+   * new session. Returns the session there is afterwards.
+   */
+  async #replaceIfCurrent(
+    current: Session,
+    session: Session | null,
+    event: AuthEvent,
+  ): Promise<Session | null> {
+    const replaced = await this.#withStorage(async (storage) => {
+      const stored = storage === undefined ? current : await this.#readStoredSession(storage);
+      if (this.#unstored > 0 || this.#session?.refresh_token !== current.refresh_token) {
+        return false;
+      }
+      if (stored?.refresh_token !== current.refresh_token) {
+        this.#follow(stored);
+        return false;
+      }
+      this.#session = session;
+      await this.#store(storage, session);
+      return true;
+    });
+    if (replaced) {
+      this.#notify(event, session);
+      this.#tabs?.announce(event);
+    }
+    return this.#session;
+  }
+
+  /** Takes what another tab left in the storage. Returns whether the session changed. */
+  async #followStorage(): Promise<boolean> {
+    return this.#withStorage(async (storage) => {
+      if (storage === undefined) {
+        return false;
+      }
+      const stored = await this.#readStoredSession(storage);
+      // A change made here meanwhile is about to replace what was read.
+      return this.#unstored === 0 && this.#follow(stored);
+    });
+  }
+
+  /**
+   * Takes a session that is already stored: nothing is written, nor told to the other tabs,
+   * which would answer without end.
+   */
+  #follow(stored: Session | null): boolean {
+    const current = this.#session;
+    if (stored?.refresh_token === current?.refresh_token) {
+      return false;
+    }
+    this.#session = stored;
+    if (stored === null) {
+      this.#notify('SIGNED_OUT', null);
+    } else {
+      const sameUser = stored.user.id === current?.user.id;
+      this.#notify(sameUser ? 'TOKEN_REFRESHED' : 'SIGNED_IN', stored);
+    }
+    return true;
+  }
+
+  /**
+   * Another tab changed the session. Its message only says to look: the storage tells what the
+   * session is now, so messages that come late or out of order do no harm.
+   */
+  async #hear(event: AnnouncedEvent): Promise<void> {
+    const firstRead = !this.#loaded;
+    await this.#load();
+    const changed = await this.#followStorage();
+    // A first read may have found the change already: the listeners have not been told of it.
+    if (firstRead && !changed && (this.#session === null) === (event === 'SIGNED_OUT')) {
+      this.#notify(event, this.#session);
+    }
+  }
+
+  #notify(event: AuthEvent, session: Session | null): void {
     for (const listener of this.#listeners) {
       listener(event, session);
     }
   }
+
+  async #store(storage: SessionStorage | undefined, session: Session | null): Promise<void> {
+    if (session === null) {
+      await storage?.removeItem(this.#storageKey);
+    } else {
+      await storage?.setItem(this.#storageKey, JSON.stringify(session));
+    }
+  }
+
+  /**
+   * Runs work on the storage after what this client had started on it, and while no other tab
+   * works on it, where the runtime has Web Locks. Never held during a request.
+   */
+  async #withStorage<T>(work: (storage: SessionStorage | undefined) => Promise<T>): Promise<T> {
+    const storage = this.#storage;
+    const running = this.#storageWork.then(async () => {
+      const locks = webLocks();
+      return storage === undefined || locks === undefined
+        ? work(storage)
+        : locks.request(`baseveo-storage-${this.#storageKey}`, () => work(storage));
+    });
+    this.#storageWork = running.catch(() => undefined);
+    return running;
+  }
+}
+
+function notSignedIn(): BaseveoError {
+  return new BaseveoError(401, 'not_signed_in', 'nobody is signed in');
+}
+
+/** The Web Locks of the runtime, or undefined where it has none. */
+function webLocks(): LockManager | undefined {
+  // The DOM types claim navigator and its locks always exist, which is not true outside browsers.
+  const runtime: { navigator?: { locks?: LockManager } } = globalThis;
+  return runtime.navigator?.locks;
 }
