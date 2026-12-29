@@ -224,7 +224,7 @@ An anonymous user has the `authenticated` role: policies tell them apart through
 
 ### CAPTCHA
 
-When the server requires one (`CAPTCHA_PROVIDER`), `getSettings()` gives `captcha: { provider }`, `turnstile` or `hcaptcha`. Show that provider's widget with your site key, then send its token as `captchaToken` with `signUp`, `signInWithPassword`, `signInWithOtp`, `signInAnonymously`, `resetPasswordForEmail` and `resend`. With Turnstile, whose script the page loads from `https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit`:
+Needs Baseveo v0.16 or later. When the server requires one (`CAPTCHA_PROVIDER`), `getSettings()` gives `captcha: { provider }`, `turnstile` or `hcaptcha`. Show that provider's widget with your site key, then send its token as `captchaToken` with `signUp`, `signInWithPassword`, `signInWithOtp`, `signInAnonymously`, `resetPasswordForEmail` and `resend`. With Turnstile, whose script the page loads from `https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit`:
 
 ```ts
 let captchaToken: string | undefined;
