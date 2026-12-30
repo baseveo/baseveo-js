@@ -71,7 +71,7 @@ jobs:
       # into it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           package-manager-cache: false
       # The tag comes through env, never pasted into a script, so it cannot inject commands.
       - name: Check the tag against both package.json and choose the npm dist-tag
