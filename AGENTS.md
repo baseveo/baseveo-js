@@ -7,7 +7,7 @@ Baseveo's TypeScript client SDK. It only talks to the gateway (`baseveo-gateway`
 - `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm format`
 - `pnpm check`: everything, to run before handing in a change
 - `pnpm test:browser`: cancellation, and two tabs that share a session, in Chrome, against a local server; `CHROME_PATH` for another Chromium
-- `pnpm test:ssr`: `@baseveo/ssr` against a running stack; variables at the top of `packages/ssr/src/stack.integration.test.ts`
+- `pnpm test:ssr`: `@baseveo/ssr` against a running stack; variables at the top of `packages/ssr/src/stack.integration.test.ts`. Lost answers and races between credentials: `lost-answers.integration.test.ts`
 - `pnpm test:integration`: against a running stack (`baseveo-infra`), variables in `README.md`
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): `pnpm check`, `pnpm test:browser`
 - End-to-end (`.github/workflows/e2e.yml`): `pnpm test:e2e` builds a disposable source stack, runs integration tests and checks Realtime and Studio in Chrome. See README for prerequisites and triggers.
