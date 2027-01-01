@@ -9,6 +9,7 @@ import type {
   Challenge,
   Enrolment,
   FactorList,
+  FreshProof,
   RecoveryCodes,
   RecoveryCodesStatus,
   RequestOptions,
@@ -60,10 +61,11 @@ export class ServerMFAClient {
 
   /**
    * Creates an unverified TOTP factor and returns its secret, URI and QR code, shown only now.
-   * `issuer` names the application in the authenticator app.
+   * `issuer` names the application in the authenticator app. It needs a fresh
+   * proof and, once the user has a verified factor, an `aal2` session.
    */
   enroll(
-    options: { friendlyName?: string; issuer?: string } & RequestOptions = {},
+    options: { friendlyName?: string; issuer?: string } & FreshProof & RequestOptions = {},
   ): Promise<Result<Enrolment>> {
     return this.#act(() => this.#client.enroll(options));
   }
@@ -105,8 +107,11 @@ export class ServerMFAClient {
     return this.#act(() => this.#client.unenroll(options, limits));
   }
 
-  /** Generates ten recovery codes, shown only now, which replace the previous ones. */
-  generateRecoveryCodes(options: RequestOptions = {}): Promise<Result<RecoveryCodes>> {
+  /**
+   * Generates ten recovery codes, shown only now, which replace the previous ones. It needs a
+   * fresh proof: right after a factor is verified, the session holds one.
+   */
+  generateRecoveryCodes(options: FreshProof & RequestOptions = {}): Promise<Result<RecoveryCodes>> {
     return this.#act(() => this.#client.generateRecoveryCodes(options));
   }
 

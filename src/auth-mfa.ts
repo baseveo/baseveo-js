@@ -99,6 +99,18 @@ export interface SessionAccess<SessionType> {
   forgetFactor(factorId: string): Promise<void>;
 }
 
+/**
+ * Proves that the change comes from the user, however recent the sign-in. Without one of these
+ * fields, a second factor verified in this session less than 5 minutes ago counts, as does the
+ * password reset or invitation link that opened it. Otherwise the server answers 401
+ * `reauthentication_needed`.
+ */
+export interface FreshProof {
+  currentPassword?: string;
+  /** The code that `auth.reauthenticate` emails, for users without a password. */
+  nonce?: string;
+}
+
 interface SessionShape {
   access_token: string;
   user: { factors: Factor[] };
@@ -116,16 +128,22 @@ export class AuthMFAClient<SessionType extends SessionShape> {
 
   /**
    * Creates an unverified TOTP factor and returns its secret, URI and QR code, shown only now.
-   * `issuer` names the application in the authenticator app. Once the user has a verified
-   * factor, this needs an `aal2` session.
+   * `issuer` names the application in the authenticator app. It needs a fresh
+   * proof and, once the user has a verified factor, an `aal2` session.
    */
   async enroll(
-    options: { friendlyName?: string; issuer?: string } & RequestOptions = {},
+    options: { friendlyName?: string; issuer?: string } & FreshProof & RequestOptions = {},
   ): Promise<Result<Enrolment>> {
     const response = await this.#sendAsUser(options, {
       method: 'POST',
       path: '/auth/v1/factors',
-      body: { factor_type: 'totp', friendly_name: options.friendlyName, issuer: options.issuer },
+      body: {
+        factor_type: 'totp',
+        friendly_name: options.friendlyName,
+        issuer: options.issuer,
+        current_password: options.currentPassword,
+        nonce: options.nonce,
+      },
     });
     return response.error === null
       ? parseWith(enrolmentSchema, response.data)
@@ -200,12 +218,16 @@ export class AuthMFAClient<SessionType extends SessionShape> {
 
   /**
    * Generates ten new recovery codes, shown only now, which replace the previous ones. Needs a
-   * verified factor (`no_verified_factor` otherwise) and an `aal2` session.
+   * verified factor (`no_verified_factor` otherwise), an `aal2` session and a fresh proof: right
+   * after a factor is verified, the session holds one.
    */
-  async generateRecoveryCodes(options: RequestOptions = {}): Promise<Result<RecoveryCodes>> {
+  async generateRecoveryCodes(
+    options: FreshProof & RequestOptions = {},
+  ): Promise<Result<RecoveryCodes>> {
     const response = await this.#sendAsUser(options, {
       method: 'POST',
       path: recoveryCodesPath,
+      body: { current_password: options.currentPassword, nonce: options.nonce },
     });
     return response.error === null
       ? parseWith(recoveryCodesSchema, response.data)

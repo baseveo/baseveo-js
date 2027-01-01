@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { Result } from '@baseveo/baseveo-js';
 import { expect, it } from 'vitest';
 
+import { enrollWithPassword } from '../../../src/test-support/enrolment.js';
 import { currentTOTPCode } from '../../../src/test-support/totp.js';
 import { browser } from './test-support/browser.js';
 
@@ -78,7 +79,7 @@ async function signedUp() {
 /** A user with a second factor, signed in with their password only, and codes that work once. */
 async function withSecondFactor() {
   const { person, email } = await signedUp();
-  const enrolment = await person.visit().auth.mfa.enroll();
+  const enrolment = await enrollWithPassword(person.visit().auth.mfa, password);
   const raised = await person.visit().auth.mfa.challengeAndVerify({
     factorId: enrolment.data?.id ?? '',
     code: currentTOTPCode(enrolment.data?.totp.secret ?? ''),

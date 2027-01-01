@@ -619,8 +619,9 @@ export class AuthClient {
   }
 
   /**
-   * Emails a six-digit code to the signed-in user's address, to send as `nonce` to `updateUser`
-   * when changing the password or the address without the current password. The code works
+   * Emails a six-digit code to the signed-in user's address, to send as `nonce` when
+   * changing the password or the address, enrolling a second factor or generating recovery codes
+   * without the current password. The code works
    * once, only from this session, and expires after 5 minutes.
    */
   async reauthenticate(options: RequestOptions = {}): Promise<Result<null>> {

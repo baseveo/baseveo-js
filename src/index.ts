@@ -42,6 +42,7 @@ export {
   type AuthenticationMethod,
   type Challenge,
   type Enrolment,
+  type FreshProof,
   type FactorList,
   type RecoveryCodes,
   type RecoveryCodesStatus,
