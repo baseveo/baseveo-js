@@ -187,6 +187,7 @@ Requires `MFA_ENCRYPTION_KEY` on the server side (`mfa_enabled` in `getSettings(
 const { data: enrolment } = await baseveo.auth.mfa.enroll({
   friendlyName: 'Phone',
   issuer: 'My app',
+  currentPassword,
 });
 // enrolment.totp.qr_code: SVG image to put in an <img>; secret and uri shown only once
 await baseveo.auth.mfa.challengeAndVerify({ factorId: enrolment.id, code }); // session raised to aal2
@@ -200,10 +201,12 @@ await baseveo.auth.mfa.unenroll({ factorId });
 
 A correct code verifies the factor, raises the session to `aal2` and replaces the stored session. A wrong code answers `mfa_verification_failed`, with the reason in `error.details.reason` (`invalid_code`, `challenge_expired`, `too_many_attempts`…). Once a factor is verified, changing the password or the address, adding or removing a factor require an `aal2` session (`insufficient_aal` otherwise). RLS policies read the level through `baseveo.aal()`.
 
+`enroll` and `generateRecoveryCodes` need a fresh proof, as a password change does: `currentPassword`, or the `nonce` of `reauthenticate()` for a user without a password. Right after the code of a factor is verified, the session holds one, so the recovery codes need nothing more. Baseveo v0.19.0 and older ask for no proof here, and refuse `currentPassword` and `nonce` in `enroll`.
+
 Recovery codes let a user who lost their device reach `aal2` without the app:
 
 ```ts
-const { data } = await baseveo.auth.mfa.generateRecoveryCodes(); // aal2 session and a verified factor
+const { data } = await baseveo.auth.mfa.generateRecoveryCodes(); // right after challengeAndVerify; later, with currentPassword
 // data.codes: ten one-time codes such as 7k2mq-x9df4, shown only once
 await baseveo.auth.mfa.verifyRecoveryCode({ code }); // after a password sign-in: session raised to aal2
 await baseveo.auth.mfa.getRecoveryCodesStatus(); // { remaining, created_at }

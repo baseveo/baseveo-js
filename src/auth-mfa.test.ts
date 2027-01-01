@@ -77,7 +77,11 @@ describe('enrolling a factor', () => {
       body: enrolment,
     });
 
-    const { data } = await client.auth.mfa.enroll({ friendlyName: 'Phone', issuer: 'My App' });
+    const { data } = await client.auth.mfa.enroll({
+      friendlyName: 'Phone',
+      issuer: 'My App',
+      currentPassword: 'a password',
+    });
 
     expect(data).toEqual(enrolment);
     expect(server.sent[1]?.url.pathname).toBe('/auth/v1/factors');
@@ -86,6 +90,7 @@ describe('enrolling a factor', () => {
       factor_type: 'totp',
       friendly_name: 'Phone',
       issuer: 'My App',
+      current_password: 'a password',
     });
   });
 
@@ -301,11 +306,12 @@ describe('recovery codes', () => {
       body: { codes },
     });
 
-    const { data } = await client.auth.mfa.generateRecoveryCodes();
+    const { data } = await client.auth.mfa.generateRecoveryCodes({ nonce: '123456' });
 
     expect(data).toEqual({ codes });
     expect(server.sent[1]?.method).toBe('POST');
     expect(server.sent[1]?.url.pathname).toBe('/auth/v1/recovery-codes');
+    expect(server.sent[1]?.body).toEqual({ nonce: '123456' });
     expect(server.sent[1]?.headers.authorization).toBe(`Bearer ${aal2Token}`);
   });
 

@@ -337,7 +337,7 @@ export class ServerAuthClient {
     return newPassword ? this.#adopt(response.data) : parseWith(userSchema, response.data);
   }
 
-  /** Emails the user a code to send as `nonce` to `updateUser`, valid 5 minutes in this session. */
+  /** Emails the user a code to send as `nonce` in place of the current password, valid 5 minutes in this session. */
   async reauthenticate(options: RequestOptions = {}): Promise<Result<null>> {
     const response = await this.#sendAsUser(this.#refuseAction(), {
       method: 'POST',

@@ -21,6 +21,7 @@ import {
   type ListPageOptions,
 } from './index.js';
 import { openNodeSocket } from './test-support/node-socket.js';
+import { enrollWithPassword } from './test-support/enrolment.js';
 import { currentTOTPCode } from './test-support/totp.js';
 
 function requiredVariable(name: string): string {
@@ -751,7 +752,9 @@ describe('second factors and anonymous users against a running stack', () => {
   it('raises the session to aal2 with a TOTP code', async (context) => {
     context.skip(!mfaEnabled, 'MFA_ENCRYPTION_KEY is not set on the stack');
     const client = await signedUpClient();
-    const enrolment = await client.auth.mfa.enroll({ friendlyName: 'Phone' });
+    const enrolment = await enrollWithPassword(client.auth.mfa, password, {
+      friendlyName: 'Phone',
+    });
     const factorId = enrolment.data?.id ?? '';
 
     const verified = await client.auth.mfa.challengeAndVerify({
@@ -772,7 +775,7 @@ describe('second factors and anonymous users against a running stack', () => {
   it('refuses a wrong code and keeps the session at aal1', async (context) => {
     context.skip(!mfaEnabled, 'MFA_ENCRYPTION_KEY is not set on the stack');
     const client = await signedUpClient();
-    const enrolment = await client.auth.mfa.enroll();
+    const enrolment = await enrollWithPassword(client.auth.mfa, password);
     const rightCode = currentTOTPCode(enrolment.data?.totp.secret ?? '');
 
     const { error } = await client.auth.mfa.challengeAndVerify({
